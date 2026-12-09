@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mi IA 4 PLUS - Voz y Fotos</title>
+<style>
+body{font-family:Arial,sans-serif;background:#0f172a;color:white;margin:0;padding:20px}
+.caja{max-width:650px;margin:0 auto}
+h1{text-align:center;color:#c084fc}
+#chat{background:#1e293b;border-radius:15px;padding:15px;height:380px;overflow-y:auto}
+.yo{background:#2563eb;padding:10px;border-radius:10px;margin:8px 0;text-align:right}
+.ia{background:#334155;padding:10px;border-radius:10px;margin:8px 0;white-space:pre-line}
+.yo img, .ia img{max-width:100%;border-radius:10px;margin-top:8px}
+.fila{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+input{flex:1;padding:12px;border-radius:10px;border:none;min-width:140px}
+button{padding:12px;border-radius:10px;border:none;font-weight:bold;cursor:pointer}
+#btnEnviar{background:#c084fc}
+#btnVoz{background:#22c55e}
+#btnFoto{background:#f59e0b}
+#vistaPrevia{max-width:100%;border-radius:10px;margin-top:10px;display:none}
+small{color:#cbd5e1}
+</style>
+</head>
+<body>
+<div class="caja">
+<h1>✨ Mi IA 4 PLUS</h1>
+<p style="text-align:center">Ahora habla por voz y entiende fotos</p>
+<div id="chat"><div class="ia">¡Hola Ian! Soy tu IA 4 PLUS. Ya puedes hablarme con el micrófono 🎤 y mandarme fotos 📸. Prueba a mandarme una foto de tus deberes o de lo que quieras.</div></div>
+<img id="vistaPrevia">
+<div class="fila">
+<input id="entrada" placeholder="Escribe o habla...">
+<button id="btnEnviar" onclick="enviar()">Enviar</button>
+<button id="btnVoz" onclick="hablar()">🎤 Hablar</button>
+<button id="btnFoto" onclick="document.getElementById('inputFoto').click()">📸 Foto</button>
+</div>
+<input type="file" id="inputFoto" accept="image/*" style="display:none" onchange="subirFoto(event)">
+<p><small>Consejo: Si le mandas una foto, escribe también qué quieres saber de esa foto. Ejemplo: "¿Qué pone aquí?"</small></p>
+</div>
+<script>
+let chat = document.getElementById("chat");
+let ultimaFoto = null;
+
+function poner(texto, clase){
+  let d = document.createElement("div");
+  d.className = clase; d.textContent = texto;
+  chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+function ponerFoto(dataUrl, clase){
+  let d = document.createElement("div");
+  d.className = clase;
+  let img = document.createElement("img");
+  img.src = dataUrl;
+  d.appendChild(img);
+  chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+}
+
+async function enviar(){
+  let input = document.getElementById("entrada");
+  let texto = input.value.trim();
+  if(!texto && !ultimaFoto) return;
+  if(texto) poner(texto, "yo");
+  if(ultimaFoto) ponerFoto(ultimaFoto, "yo");
+  input.value = "";
+  let pensando = poner("Estoy pensando... 👀", "ia");
+  let respuesta = await preguntarAInternet(texto || "¿Qué ves en esta foto? Explícamelo en español sencillo y paso a paso.", ultimaFoto);
+  chat.removeChild(pensando);
+  poner(respuesta, "ia");
+  hablarRespuesta(respuesta);
+  ultimaFoto = null;
+  document.getElementById("vistaPrevia").style.display = "none";
+}
+document.getElementById("entrada").addEventListener("keydown", function(e){ if(e.key==="Enter") enviar(); });
+
+function subirFoto(event){
+  let archivo = event.target.files[0];
+  if(!archivo) return;
+  let lector = new FileReader();
+  lector.onload = function(e){
+    ultimaFoto = e.target.result;
+    let vista = document.getElementById("vistaPrevia");
+    vista.src = ultimaFoto; vista.style.display = "block";
+    poner("Foto lista. Ahora escribe tu pregunta sobre la foto y dale a Enviar.", "ia");
+  };
+  lector.readAsDataURL(archivo);
+}
+
+// VOZ: hablarle
+function hablar(){
+  let Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!Rec){ alert("Tu navegador no tiene voz. Usa Chrome, que sí funciona."); return; }
+  let rec = new Rec();
+  rec.lang = "es-ES";
+  poner("Te escucho... habla ahora 🎤", "ia");
+  rec.start();
+  rec.onresult = function(e){
+    let texto = e.results[0][0].transcript;
+    document.getElementById("entrada").value = texto;
+    enviar();
+  };
+  rec.onerror = function(){ poner("No te he oído bien, inténtalo otra vez.", "ia"); };
+}
+
+// VOZ: que ella hable
+function hablarRespuesta(texto){
+  try{
+    let voz = new SpeechSynthesisUtterance(texto.slice(0, 400));
+    voz.lang = "es-ES";
+    speechSynthesis.speak(voz);
+  }catch(e){}
+}
+
+async function preguntarAInternet(pregunta, fotoBase64){
+  try{
+    // Si hay foto, usamos el cerebro que sabe ver fotos
+    if(fotoBase64){
+      let res = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          model: "openai",
+          messages: [{ role: "user", content: [
+            {type: "text", text: "Eres una IA amigable para un niño llamado Ian. Responde en español sencillo y paso a paso. Pregunta: " + pregunta},
+            {type: "image_url", image_url: {url: fotoBase64}}
+          ]}]
+        })
+      });
+      let datos = await res.json();
+      return datos.choices[0].message.content;
+    }
+    // Si no hay foto, cerebro normal
+    let prompt = "Eres una IA amigable para un niño llamado Ian. Responde en español sencillo, corto y paso a paso si hace falta. Pregunta: " + pregunta;
+    let res2 = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt));
+    let texto = await res2.text();
+    return texto;
+  }catch(e){
+    return "Uy, he tenido un problema con internet. Espera unos segundos y vuelve a intentarlo. Si es una foto, asegúrate de tener wifi.";
+  }
+}
+</script>
+</body>
+</html>
